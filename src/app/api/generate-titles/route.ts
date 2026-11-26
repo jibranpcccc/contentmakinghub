@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { callMistral } from "@/lib/mistral";
+import { callGroq } from "@/lib/groq";
 function extractJSON(text: string): any {
   let clean = text.replace(/```json\s*/gi, "").replace(/```\s*/gi, "").trim();
   try { return JSON.parse(clean); } catch {}
@@ -60,10 +60,10 @@ Rules:
       const userMsg = `Keyword: "${cleanKeyword}" — generate exactly ${batchCount} unique titles in ${lang}. Focus on: ${angle}. Return JSON {"titles": [...]}.`;
 
       try {
-        const content = await callMistral(
+        const content = await callGroq(
           systemPrompt,
           userMsg,
-          { model: "voxtral-small-latest", temperature: 0.9, max_tokens: Math.max(800, batchCount * 45), response_format: { type: "json_object" } }
+          { temperature: 0.9, max_tokens: Math.max(900, batchCount * 50), response_format: { type: "json_object" } }
         );
 
         let parsedTitles: string[] = [];

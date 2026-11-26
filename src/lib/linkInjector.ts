@@ -145,13 +145,20 @@ export function ensureExactMatchHyperlink(
 }
 
 /**
- * Deterministically strips leftover Markdown syntax (`##`, `###`, `**bold**`, `__bold__`)
- * so HTML-only output never contains raw Markdown headings or bold markers.
+ * Deterministically strips leftover Markdown syntax (`##`, `###`, `**bold**`, `__bold__`),
+ * `<think>...</think>` blocks, accidental leading `<h1>`, and unwanted `<p>`/`<b>`/`<strong>` tags
+ * so HTML-only output has only `<h2>`, `<h3>`, and `<a href="...">` tags.
  */
 export function normalizeHtmlOutput(content: string): string {
   if (!content) return content;
 
-  const cleanedLines = content.split(/\r?\n/).map((line) => {
+  // Remove any accidental reasoning blocks
+  let cleaned = content.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+
+  // Remove accidental leading <h1>...</h1> if the model emitted one on line 1
+  cleaned = cleaned.replace(/^<h1[^>]*>[\s\S]*?<\/h1>\s*/i, "");
+
+  const cleanedLines = cleaned.split(/\r?\n/).map((line) => {
     const trimmed = line.trim();
     // Convert Markdown headings to <h2> / <h3>
     const h3Match = trimmed.match(/^#{3,6}\s+(.+)$/);
@@ -169,8 +176,10 @@ export function normalizeHtmlOutput(content: string): string {
     let out = line.replace(/\*\*([^*\n]+)\*\*/g, "$1").replace(/__([^_\n]+)__/g, "$1");
     // Strip stray ** inside <h2>/<h3> tags
     out = out.replace(/<(h[1-6])([^>]*)>\s*\*\*([^*<]+)\*\*\s*<\/\1>/gi, "<$1$2>$3</$1>");
+    // Strip unwanted <p>, </p>, <b>, </b>, <strong>, </strong> tags while preserving <h2>, <h3>, <a>
+    out = out.replace(/<\/?(?:p|b|strong)(?:\s[^>]*)?>/gi, "");
     return out;
   });
 
-  return cleanedLines.join("\n");
+  return cleanedLines.join("\n").replace(/^\s+/, "");
 }

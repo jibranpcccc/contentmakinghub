@@ -71,12 +71,15 @@ export default function ProgressStep({ onCancel, onFinish }: ProgressStepProps) 
       payload: newJobs.map((j, i) => ({ id: j.id, titleIndex: i, promptIndex: j.promptIndex, status: "queued" })),
     });
 
-    // In web browsers, limit concurrent streams to 8 to avoid socket starvation and ECONNRESET
+    // Spread parallel streams across available provider key*model buckets
     fetch(`/api/key-count?provider=${state.provider}`)
       .then(res => res.json())
-      .catch(() => ({ count: 24 }))
+      .catch(() => ({ count: 14, buckets: 42 }))
       .then(data => {
-        const CONCURRENCY = Math.min(Math.max(data.count || 24, 8), 24);
+        const CONCURRENCY = Math.min(
+          Math.max(data.buckets ? Math.min(data.buckets, 28) : (data.count || 14) * 2, 10),
+          28
+        );
         let nextIndex = 0;
 
         const processOne = async (jobIndex: number, workerIndex: number, attempt = 1) => {
@@ -147,9 +150,9 @@ export default function ProgressStep({ onCancel, onFinish }: ProgressStepProps) 
           payload: { id: job.id, title: job.title, keyword: job.keyword, url: job.url, promptUsed: state.prompts[job.promptIndex].split(":")[0], content: fullContent, generatedAt: Date.now() },
         });
       } catch (err: any) {
-        if (attempt < 3 && !cancelledRef.current) {
+        if (attempt < 4 && !cancelledRef.current) {
           // Retry logic with backoff
-          await new Promise(res => setTimeout(res, attempt * 2000));
+          await new Promise(res => setTimeout(res, attempt * 1500));
           return processOne(jobIndex, workerIndex, attempt + 1);
         }
         setJobs((prev) => prev.map((j) => j.id === job.id ? { ...j, status: "error", error: err.message } : j));
@@ -159,10 +162,7 @@ export default function ProgressStep({ onCancel, onFinish }: ProgressStepProps) 
 
         const runQueue = async () => {
           const workers = Array.from({ length: CONCURRENCY }, async (_, workerIndex) => {
-            // Rapid startup (50ms per thread) to prevent thread locks while starting all 24 workers immediately
-            if (state.provider === "mistral") {
-              await new Promise(res => setTimeout(res, workerIndex * 15));
-            }
+            await new Promise(res => setTimeout(res, workerIndex * 15));
             while (true) {
               const idx = nextIndex++;
               if (idx >= newJobs.length || cancelledRef.current) break;

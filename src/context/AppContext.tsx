@@ -47,7 +47,7 @@ const defaultPrompts = [
 
 
 const initialState: AppState = {
-  provider: "mistral",
+  provider: "groq",
   language: "English",
   outputFormat: "html",
   keywords: [],

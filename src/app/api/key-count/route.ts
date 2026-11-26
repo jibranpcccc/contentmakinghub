@@ -1,21 +1,18 @@
 import { NextResponse } from "next/server";
+import { getGroqKeys } from "@/lib/groq";
+import { getMistralKeys } from "@/lib/mistral";
 
 export const runtime = "edge";
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
-  const provider = url.searchParams.get("provider");
-
-  let count = 20; // Default
+  const provider = url.searchParams.get("provider") || "groq";
 
   if (provider === "mistral") {
-    const keys = Object.keys(process.env)
-      .filter(k => k.startsWith("MISTRAL_API_KEY"))
-      .map(k => process.env[k])
-      .filter(k => k && k !== "your_mistral_api_key_here");
-    
-    count = Math.max(1, keys.length);
+    const count = Math.max(1, getMistralKeys().length);
+    return NextResponse.json({ count, buckets: count });
   }
 
-  return NextResponse.json({ count });
+  const count = Math.max(1, getGroqKeys().length);
+  return NextResponse.json({ count, buckets: count * 3 });
 }

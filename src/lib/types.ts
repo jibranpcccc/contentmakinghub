@@ -2,7 +2,7 @@ export type JobStatus = "queued" | "running" | "done" | "error";
 
 export type OutputFormat = "markdown" | "plain" | "html" | "bbcode" | "wiki";
 
-export type Provider = "mistral";
+export type Provider = "groq" | "mistral";
 
 export interface KeywordItem {
   keyword: string;

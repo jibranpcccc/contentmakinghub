@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getMistralKeys } from "@/lib/mistral";
+import { getGroqKeys, GROQ_API_URL, GROQ_ARTICLE_MODELS } from "@/lib/groq";
 import { formatExactLink } from "@/lib/linkInjector";
 import { OutputFormat } from "@/lib/types";
 
@@ -31,18 +31,18 @@ export async function POST(req: Request) {
     const cleanTitle = String(title || "").trim() || `${cleanKeyword} Guide`;
     const cleanPrompt = String(prompt || "").trim() || "Act as an expert author. Write an insightful, comprehensive article about [topic].";
 
-    const keys = getMistralKeys();
-    
-    if (keys.length === 0) return NextResponse.json({ error: "Missing API Key for Mistral" }, { status: 500 });
+    const keys = getGroqKeys();
+
+    if (keys.length === 0) return NextResponse.json({ error: "Missing API Key for Groq" }, { status: 500 });
 
     // Always HTML format
     const formatRule = "\nFORMAT: Use HTML tags ONLY for headings (<h2> and <h3>) and hyperlinks (<a href=\"...\">...</a> when requested). Everything else must be plain text with no <p>, no <b>, no markdown (never use ## or **). Just headings in HTML, rest is plain text.";
 
     const parsedTarget = targetWordCount && targetWordCount !== "default" ? parseInt(targetWordCount, 10) : 700;
     const targetInt = Number.isFinite(parsedTarget) && parsedTarget >= 700 ? parsedTarget : 700;
-    const wordRule = `CRITICAL LENGTH INSTRUCTION: Write at least ${targetInt} words (aim for ${targetInt}-${targetInt + 150} words). Ensure your article is sufficiently detailed to reach this length, and conclude naturally once the topic is thoroughly covered. Do not cut off mid-sentence.`;
-    const userWordRule = `Target: ${targetInt}+ words. Ensure the full article is finished and not truncated.`;
-    const calcMaxTokens = Math.min(4000, Math.max(1500, Math.round(targetInt * 1.7) + 250));
+    const wordRule = `CRITICAL LENGTH INSTRUCTION: Write at least ${targetInt} words (aim for ${targetInt}-${targetInt + 200} words). Ensure your article is sufficiently detailed to reach this length, and conclude naturally with a complete final sentence. Never cut off mid-sentence.`;
+    const userWordRule = `Target: ${targetInt}+ words. Ensure the full article is finished with a complete closing sentence and not truncated.`;
+    const calcMaxTokens = Math.min(4096, Math.max(2200, Math.round(targetInt * 2.2) + 400));
 
     let linkRule = "";
     if (shouldLinkExact) {
@@ -58,20 +58,20 @@ export async function POST(req: Request) {
       .replace(/\[topic\]/gi, cleanKeyword)
       .replace(/\[keyword\]/gi, cleanKeyword) + BASE_QUALITY_RULES + `\n\n${wordRule}` + formatRule + linkRule + `\nLANGUAGE: Write the ENTIRE article in ${lang}. Every word must be in ${lang}.`;
 
-    const apiUrl = "https://api.mistral.ai/v1/chat/completions";
+    const totalBuckets = keys.length * GROQ_ARTICLE_MODELS.length;
+    const startBucket = typeof workerIndex === "number" ? workerIndex % totalBuckets : Math.floor(Math.random() * totalBuckets);
+    const maxRetries = Math.min(12, totalBuckets);
 
-    let dsResponse;
-    let usedKey;
+    let dsResponse: Response | undefined;
     let lastErrorMsg = "";
-    let currentKeyIndex = typeof workerIndex === "number" ? workerIndex : Math.floor(Math.random() * keys.length);
-    const maxRetries = Math.min(8, Math.max(5, keys.length));
 
     for (let i = 0; i < maxRetries; i++) {
-      usedKey = keys[currentKeyIndex % keys.length];
-      const model = i >= 4 ? "codestral-latest" : "voxtral-small-latest";
+      const bucket = (startBucket + (i === 0 ? 0 : i * 5)) % totalBuckets;
+      const usedKey = keys[bucket % keys.length];
+      const modelSpec = GROQ_ARTICLE_MODELS[Math.floor(bucket / keys.length) % GROQ_ARTICLE_MODELS.length];
 
       const payload = {
-        model,
+        model: modelSpec.id,
         messages: [
           { role: "system", content: systemPrompt },
           { role: "user", content: `You are writing a blog article for a reader who searched for "${cleanKeyword}" and clicked on this title: "${cleanTitle}". Write the full article in ${lang}. ${userWordRule}${shouldLinkExact ? ` Include the exact-match hyperlink ${formatExactLink(cleanKeyword, cleanUrl, fmt)} naturally once in a middle body paragraph (after the first H2, never in the intro or headings) inside a grammatically smooth sentence.` : ""} Make it highly relevant, specific, and useful to that reader.` },
@@ -80,9 +80,10 @@ export async function POST(req: Request) {
         top_p: 0.9,
         max_tokens: calcMaxTokens,
         stream: true,
+        ...modelSpec.extra,
       };
-      
-      dsResponse = await fetch(apiUrl, {
+
+      dsResponse = await fetch(GROQ_API_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${usedKey}` },
         body: JSON.stringify(payload),
@@ -92,13 +93,15 @@ export async function POST(req: Request) {
         break;
       } else {
         lastErrorMsg = await dsResponse.text();
-        console.error(`[Mistral API Error] Status: ${dsResponse.status} | Model: ${model} | Key: ...${usedKey?.slice(-4)} | WorkerIndex: ${workerIndex}`);
-        currentKeyIndex++; // Try the next key on failure
+        console.error(`[Groq API Error] Status: ${dsResponse.status} | Model: ${modelSpec.id} | Key: ...${usedKey?.slice(-4)} | WorkerIndex: ${workerIndex}`);
+        if (dsResponse.status === 429 || dsResponse.status >= 500) {
+          await new Promise((r) => setTimeout(r, Math.min(800, 150 * (i + 1))));
+        }
       }
     }
 
     if (!dsResponse || !dsResponse.ok) {
-      return NextResponse.json({ error: `Mistral Error: ${dsResponse?.status} - ${lastErrorMsg}` }, { status: 502 });
+      return NextResponse.json({ error: `Groq Error: ${dsResponse?.status} - ${lastErrorMsg}` }, { status: 502 });
     }
 
     const encoder = new TextEncoder();

@@ -174,7 +174,9 @@ export function normalizeHtmlOutput(content: string): string {
   // Convert <li>...</li> to "- ..." and remove <ul>/<ol> wrappers
   cleaned = cleaned
     .replace(/<\/?(?:ul|ol)(?:\s[^>]*)?>/gi, "")
-    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner: string) => `- ${inner.trim()}`);
+    .replace(/<\/li>\s*<li[^>]*>/gi, "\n- ")
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner: string) => `- ${inner.trim()}`)
+    .replace(/<\/?li[^>]*>/gi, "");
 
   const rawLines = cleaned.split(/\r?\n/);
   const cleanedLines: string[] = [];

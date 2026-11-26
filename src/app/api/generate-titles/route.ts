@@ -10,12 +10,28 @@ function extractJSON(text: string): any {
   return null;
 }
 
+function extractTopicHintFromUrl(urlStr?: string): string {
+  if (!urlStr || typeof urlStr !== "string") return "";
+  try {
+    const u = new URL(urlStr.trim());
+    const segments = u.pathname.split("/").filter((s) => s && !/^\d+$/.test(s) && !/^article_[a-f0-9-]+/i.test(s));
+    const longest = segments.sort((a, b) => b.length - a.length)[0] || "";
+    return longest
+      .replace(/\.html?$/i, "")
+      .replace(/^[0-9]{6,}-/, "")
+      .replace(/[-_]+/g, " ")
+      .trim();
+  } catch {
+    return "";
+  }
+}
+
 export const runtime = "edge";
 
 // Handles ONE keyword at a time with parallel sub-batching — fast, ultra-reliable, zero timeout
 export async function POST(req: Request) {
   try {
-    const { keyword, count, language, batchSeed } = await req.json();
+    const { keyword, url, count, language, batchSeed } = await req.json();
     const lang = language || "English";
     const num = Math.min(Math.max(Number(count) || 1, 1), 200);
     const seedOffset = Number.isFinite(Number(batchSeed)) ? Number(batchSeed) : 0;
@@ -25,6 +41,9 @@ export async function POST(req: Request) {
     }
 
     const cleanKeyword = keyword.trim();
+    const isDomainOnly = /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(cleanKeyword);
+    const urlTopicHint = isDomainOnly ? extractTopicHintFromUrl(url) : "";
+    const effectiveTopic = urlTopicHint ? `${urlTopicHint} (${cleanKeyword})` : cleanKeyword;
 
     // Chunk requests into sub-batches of max 20 for fast parallel processing and zero truncation
     const BATCH_SIZE = 20;
@@ -51,13 +70,13 @@ export async function POST(req: Request) {
 Write ALL titles in ${lang}.
 Focus heavily on these angles: ${angle}.
 Rules:
-- Generate exactly ${batchCount} distinct, compelling titles for the keyword.
-- Every title must be directly relevant to "${cleanKeyword}".
-- 8-15 words, punchy, click-worthy. Include the keyword naturally.
+- Generate exactly ${batchCount} distinct, compelling titles for the topic: "${effectiveTopic}".
+- Every title must be directly relevant to "${effectiveTopic}".
+- 8-15 words, punchy, click-worthy.
 - BANNED: Exploring, Delving, Unveiling, Navigating, Demystifying.
 - Return ONLY a JSON object with key "titles": ["..."] containing an array of strings. No other text.`;
 
-      const userMsg = `Keyword: "${cleanKeyword}" — generate exactly ${batchCount} unique titles in ${lang}. Focus on: ${angle}. Return JSON {"titles": [...]}.`;
+      const userMsg = `Topic: "${effectiveTopic}" — generate exactly ${batchCount} unique titles in ${lang}. Focus on: ${angle}. Return JSON {"titles": [...]}.`;
 
       try {
         const content = await callGroq(

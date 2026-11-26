@@ -93,7 +93,7 @@ export default function InputStep({ onNext }: InputStepProps) {
           const res = await fetch("/api/generate-titles", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ keyword: kw, count, batchSeed, language: state.language, provider: state.provider }),
+            body: JSON.stringify({ keyword: kw, url, count, batchSeed, language: state.language, provider: state.provider }),
           });
           const data = await res.json();
           if (!res.ok) throw new Error(data.error || "Failed");

@@ -146,7 +146,7 @@ export function ensureExactMatchHyperlink(
 
 /**
  * Deterministically strips leftover Markdown syntax (`##`, `###`, `**bold**`, `__bold__`),
- * `<think>...</think>` blocks, accidental leading `<h1>`, and unwanted `<p>`/`<b>`/`<strong>` tags
+ * `<think>...</think>` blocks, accidental leading `<h1>`, tables, and unwanted `<p>`/`<b>`/`<strong>`/`<ul>`/`<ol>`/`<li>` tags
  * so HTML-only output has only `<h2>`, `<h3>`, and `<a href="...">` tags.
  */
 export function normalizeHtmlOutput(content: string): string {
@@ -158,18 +158,75 @@ export function normalizeHtmlOutput(content: string): string {
   // Remove accidental leading <h1>...</h1> if the model emitted one on line 1
   cleaned = cleaned.replace(/^<h1[^>]*>[\s\S]*?<\/h1>\s*/i, "");
 
-  const cleanedLines = cleaned.split(/\r?\n/).map((line) => {
+  // Convert any HTML <table>...</table> into clean bullet lines
+  cleaned = cleaned.replace(/<table[^>]*>([\s\S]*?)<\/table>/gi, (_, tableBody: string) => {
+    const rows = [...tableBody.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)];
+    const bullets: string[] = [];
+    for (const row of rows) {
+      const cells = [...row[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)]
+        .map((c) => c[1].replace(/<[^>]+>/g, "").trim())
+        .filter(Boolean);
+      if (cells.length > 0) bullets.push(`- ${cells.join(": ")}`);
+    }
+    return bullets.join("\n");
+  });
+
+  // Convert <li>...</li> to "- ..." and remove <ul>/<ol> wrappers
+  cleaned = cleaned
+    .replace(/<\/?(?:ul|ol)(?:\s[^>]*)?>/gi, "")
+    .replace(/<li[^>]*>([\s\S]*?)<\/li>/gi, (_, inner: string) => `- ${inner.trim()}`);
+
+  const rawLines = cleaned.split(/\r?\n/);
+  const cleanedLines: string[] = [];
+  let tableHeaders: string[] | null = null;
+
+  for (let i = 0; i < rawLines.length; i++) {
+    const line = rawLines[i];
     const trimmed = line.trim();
+
+    // Detect & convert Markdown pipe tables into clean bullet points
+    if (/^\|.*\|$/.test(trimmed)) {
+      const cells = trimmed
+        .slice(1, -1)
+        .split("|")
+        .map((c) => c.replace(/\*\*|__/g, "").trim());
+      if (cells.every((c) => /^[:\-\s]+$/.test(c))) {
+        // Separator row (|---|---|)
+        continue;
+      }
+      const nextTrimmed = (rawLines[i + 1] || "").trim();
+      if (!tableHeaders && /^\|[\s:\-|]+\|$/.test(nextTrimmed)) {
+        tableHeaders = cells;
+        continue;
+      }
+      const nonEmpty = cells.filter(Boolean);
+      if (nonEmpty.length > 0) {
+        if (tableHeaders && tableHeaders.length === cells.length) {
+          const pairs = cells
+            .map((val, idx) => (val ? `${tableHeaders![idx]}: ${val}` : ""))
+            .filter(Boolean);
+          cleanedLines.push(`- ${pairs.join(" — ")}`);
+        } else {
+          cleanedLines.push(`- ${nonEmpty.join(": ")}`);
+        }
+      }
+      continue;
+    } else {
+      tableHeaders = null;
+    }
+
     // Convert Markdown headings to <h2> / <h3>
     const h3Match = trimmed.match(/^#{3,6}\s+(.+)$/);
     if (h3Match) {
       const inner = h3Match[1].replace(/\*\*|__/g, "").replace(/#+\s*$/, "").trim();
-      return `<h3>${inner}</h3>`;
+      cleanedLines.push(`<h3>${inner}</h3>`);
+      continue;
     }
     const h12Match = trimmed.match(/^#{1,2}\s+(.+)$/);
     if (h12Match) {
       const inner = h12Match[1].replace(/\*\*|__/g, "").replace(/#+\s*$/, "").trim();
-      return `<h2>${inner}</h2>`;
+      cleanedLines.push(`<h2>${inner}</h2>`);
+      continue;
     }
 
     // Strip **bold** and __bold__ markers (preserving text)
@@ -178,8 +235,8 @@ export function normalizeHtmlOutput(content: string): string {
     out = out.replace(/<(h[1-6])([^>]*)>\s*\*\*([^*<]+)\*\*\s*<\/\1>/gi, "<$1$2>$3</$1>");
     // Strip unwanted <p>, </p>, <b>, </b>, <strong>, </strong> tags while preserving <h2>, <h3>, <a>
     out = out.replace(/<\/?(?:p|b|strong)(?:\s[^>]*)?>/gi, "");
-    return out;
-  });
+    cleanedLines.push(out);
+  }
 
   return cleanedLines.join("\n").replace(/^\s+/, "");
 }

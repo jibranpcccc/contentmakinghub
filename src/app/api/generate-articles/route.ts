@@ -27,6 +27,16 @@ export async function POST(req: Request) {
 
     const cleanKeyword = String(keyword || "").trim() || "General Topic";
     const cleanUrl = typeof url === "string" ? url.trim() : "";
+    const isDomainOnly = /^[a-z0-9.-]+\.[a-z]{2,}$/i.test(cleanKeyword);
+    let topicContext = cleanKeyword;
+    if (isDomainOnly && cleanUrl) {
+      try {
+        const segs = new URL(cleanUrl).pathname.split("/").filter((s) => s && !/^\d+$/.test(s) && !/^article_[a-f0-9-]+/i.test(s));
+        const longest = segs.sort((a, b) => b.length - a.length)[0] || "";
+        const hint = longest.replace(/\.html?$/i, "").replace(/^[0-9]{6,}-/, "").replace(/[-_]+/g, " ").trim();
+        if (hint.length > 5) topicContext = `${hint} (referenced via ${cleanKeyword})`;
+      } catch {}
+    }
     const shouldLinkExact = Boolean(cleanUrl && exactMatchLink);
     const cleanTitle = String(title || "").trim() || `${cleanKeyword} Guide`;
     const cleanPrompt = String(prompt || "").trim() || "Act as an expert author. Write an insightful, comprehensive article about [topic].";
@@ -55,7 +65,7 @@ export async function POST(req: Request) {
     }
 
     const systemPrompt = cleanPrompt
-      .replace(/\[topic\]/gi, cleanKeyword)
+      .replace(/\[topic\]/gi, topicContext)
       .replace(/\[keyword\]/gi, cleanKeyword) + BASE_QUALITY_RULES + `\n\n${wordRule}` + formatRule + linkRule + `\nLANGUAGE: Write the ENTIRE article in ${lang}. Every word must be in ${lang}.`;
 
     const totalBuckets = keys.length * GROQ_ARTICLE_MODELS.length;
@@ -74,7 +84,7 @@ export async function POST(req: Request) {
         model: modelSpec.id,
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: `You are writing a blog article for a reader who searched for "${cleanKeyword}" and clicked on this title: "${cleanTitle}". Write the full article in ${lang}. ${userWordRule}${shouldLinkExact ? ` Include the exact-match hyperlink ${formatExactLink(cleanKeyword, cleanUrl, fmt)} naturally once in a middle body paragraph (after the first H2, never in the intro or headings) inside a grammatically smooth sentence.` : ""} Make it highly relevant, specific, and useful to that reader.` },
+          { role: "user", content: `You are writing a blog article for a reader who searched for "${topicContext}" and clicked on this title: "${cleanTitle}". Write the full article in ${lang}. ${userWordRule}${shouldLinkExact ? ` Include the exact-match hyperlink ${formatExactLink(cleanKeyword, cleanUrl, fmt)} naturally once in a middle body paragraph (after the first H2, never in the intro or headings) inside a grammatically smooth sentence.` : ""} Make it highly relevant, specific, and useful to that reader.` },
         ],
         temperature: 0.75,
         top_p: 0.9,

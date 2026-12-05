@@ -179,6 +179,24 @@ function isBoxBorderLine(trimmed: string): boolean {
   return /^(?:\+[-+=]+\+|[\u250C\u251C\u2514][-\u2500\u252C\u253C\u2534]+[\u2510\u2524\u2518])$/.test(trimmed);
 }
 
+function isDividerRule(trimmed: string): boolean {
+  return /^[-=_\u2500\u2501]{8,}$/.test(trimmed);
+}
+
+function splitAlignedColumns(line: string): string[] | null {
+  const trimmed = line.trim();
+  if (!trimmed) return null;
+  if (trimmed.includes("\t")) {
+    const cols = trimmed.split(/\t+/).map((c) => c.replace(/\*\*|__/g, "").trim()).filter(Boolean);
+    return cols.length >= 2 ? cols : null;
+  }
+  if (/\s{3,}/.test(trimmed)) {
+    const cols = trimmed.split(/\s{3,}/).map((c) => c.replace(/\*\*|__/g, "").trim()).filter(Boolean);
+    return cols.length >= 2 ? cols : null;
+  }
+  return null;
+}
+
 function parsePipeCells(trimmed: string): string[] {
   let s = trimmed;
   if (s.startsWith("|")) s = s.slice(1);
@@ -188,7 +206,7 @@ function parsePipeCells(trimmed: string): string[] {
 
 /**
  * Deterministically converts any HTML tables, piped/unpiped Markdown tables,
- * and ASCII/Unicode box tables into plain dash bullet points.
+ * aligned multi-space/tab tables, and ASCII/Unicode box tables into plain dash bullet points.
  */
 export function stripAllTables(content: string): string {
   if (!content) return content;
@@ -227,15 +245,18 @@ export function stripAllTables(content: string): string {
   // Strip any leftover stray table tags
   out = out.replace(/<\/?(?:table|thead|tbody|tfoot|tr|th|td)(?:\s[^>]*)?>/gi, "");
 
-  // 2. Convert piped/unpiped Markdown tables and ASCII/Unicode box tables
+  // 2. Convert piped/unpiped Markdown tables, aligned column tables, and ASCII/Unicode box tables
   const rawLines = out.split(/\r?\n/);
   const result: string[] = [];
   let tableHeaders: string[] | null = null;
   let inTable = false;
+  let alignedHeaders: string[] | null = null;
+  let inAlignedTable = false;
 
   for (let i = 0; i < rawLines.length; i++) {
     const line = rawLines[i];
     const trimmed = line.trim();
+    const nextTrimmed = (rawLines[i + 1] || "").trim();
 
     if (isBoxBorderLine(trimmed)) {
       inTable = true;
@@ -258,12 +279,15 @@ export function stripAllTables(content: string): string {
       continue;
     }
 
-    const nextTrimmed = (rawLines[i + 1] || "").trim();
     const isOuterPiped = /^\|.*\|$/.test(trimmed);
-    const isUnpipedTableStart = trimmed.includes("|") && isPipeSeparatorLine(nextTrimmed);
-    const isUnpipedContinuation = inTable && trimmed.includes("|");
+    const isUnpipedTableStart =
+      (trimmed.includes("|") && isPipeSeparatorLine(nextTrimmed)) ||
+      (trimmed.includes(" | ") && nextTrimmed.includes(" | "));
+    const isUnpipedContinuation = inTable && (trimmed.includes(" | ") || trimmed.includes("|"));
 
     if (isOuterPiped || isUnpipedTableStart || isUnpipedContinuation) {
+      inAlignedTable = false;
+      alignedHeaders = null;
       const cells = parsePipeCells(trimmed);
       if (cells.every((c) => /^[:\-\s]*$/.test(c))) {
         inTable = true;
@@ -291,6 +315,33 @@ export function stripAllTables(content: string): string {
 
     inTable = false;
     tableHeaders = null;
+
+    // Aligned space/tab column table handling
+    const alignedCols = splitAlignedColumns(line);
+    if (!inAlignedTable && alignedCols && isDividerRule(nextTrimmed)) {
+      alignedHeaders = alignedCols;
+      inAlignedTable = true;
+      i++; // Skip the divider rule
+      continue;
+    }
+
+    if (inAlignedTable) {
+      if (isDividerRule(trimmed)) {
+        continue;
+      }
+      if (alignedCols) {
+        if (alignedHeaders && alignedHeaders.length === alignedCols.length) {
+          const pairs = alignedCols.map((val, idx) => `${alignedHeaders![idx]}: ${val}`);
+          result.push(`- ${pairs.join(" — ")}`);
+        } else {
+          result.push(`- ${alignedCols.join(": ")}`);
+        }
+        continue;
+      }
+      inAlignedTable = false;
+      alignedHeaders = null;
+    }
+
     result.push(line);
   }
 
@@ -329,7 +380,10 @@ export function normalizeOutput(content: string, format: OutputFormat = "html"):
       .replace(/<a\s+[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, (_, url: string, text: string) => `${text.trim()} (${url.trim()})`)
       .replace(/\[([^\]]+)\]\((https?:\/\/[^\)]+)\)/gi, (_, text: string, url: string) => `${text.trim()} (${url.trim()})`);
 
-    const plainLines = cleaned.split(/\r?\n/).map((line) => {
+    const plainLines = cleaned
+      .split(/\r?\n/)
+      .filter((line) => !/^[-_\u2500\u2501=]{10,}$/.test(line.trim()))
+      .map((line) => {
       let out = line.trim().match(/^#{1,6}\s+(.+)$/)
         ? line.trim().replace(/^#{1,6}\s+/, "").replace(/#+\s*$/, "")
         : line;

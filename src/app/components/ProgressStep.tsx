@@ -76,10 +76,9 @@ export default function ProgressStep({ onCancel, onFinish }: ProgressStepProps) 
       .then(res => res.json())
       .catch(() => ({ count: 14, buckets: 42 }))
       .then(data => {
-        const CONCURRENCY = Math.min(
-          Math.max(data.buckets ? Math.min(data.buckets, 28) : (data.count || 14) * 2, 10),
-          28
-        );
+        const maxBuckets = data.buckets || (data.count || 14) * 2;
+        const targetConcurrency = newJobs.length > 150 ? Math.min(maxBuckets, 18) : Math.min(maxBuckets, 28);
+        const CONCURRENCY = Math.max(targetConcurrency, 10);
         let nextIndex = 0;
 
         const processOne = async (jobIndex: number, workerIndex: number, attempt = 1) => {
@@ -106,14 +105,17 @@ export default function ProgressStep({ onCancel, onFinish }: ProgressStepProps) 
             language: state.language,
             outputFormat: state.outputFormat,
             provider: state.provider,
-            workerIndex: jobIndex,
+            workerIndex: jobIndex + (attempt - 1) * 7,
             targetWordCount: state.targetWordCount,
           }),
         });
 
         if (!res.ok) {
           const errData = await res.json().catch(() => null);
-          throw new Error(errData?.error || "Failed");
+          const err: any = new Error(errData?.error || `HTTP ${res.status}`);
+          err.status = res.status;
+          err.retryAfterMs = errData?.retryAfterMs;
+          throw err;
         }
         
         if (!res.body) throw new Error("No response body");
@@ -150,9 +152,13 @@ export default function ProgressStep({ onCancel, onFinish }: ProgressStepProps) 
           payload: { id: job.id, title: job.title, keyword: job.keyword, url: job.url, promptUsed: state.prompts[job.promptIndex].split(":")[0], content: fullContent, generatedAt: Date.now() },
         });
       } catch (err: any) {
-        if (attempt < 4 && !cancelledRef.current) {
-          // Retry logic with backoff
-          await new Promise(res => setTimeout(res, attempt * 1500));
+        const isRateLimit = err?.status === 429 || /429|rate limit/i.test(err?.message || "");
+        const maxAttempts = isRateLimit ? 9 : 4;
+        if (attempt < maxAttempts && !cancelledRef.current) {
+          const delayMs = isRateLimit
+            ? Math.max(err?.retryAfterMs || 0, Math.min(30000, attempt * 4000))
+            : attempt * 1500;
+          await new Promise(res => setTimeout(res, delayMs));
           return processOne(jobIndex, workerIndex, attempt + 1);
         }
         setJobs((prev) => prev.map((j) => j.id === job.id ? { ...j, status: "error", error: err.message } : j));

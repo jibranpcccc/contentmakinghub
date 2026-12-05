@@ -79,10 +79,12 @@ export async function POST(req: Request) {
 
     const totalBuckets = keys.length * GROQ_ARTICLE_MODELS.length;
     const startBucket = typeof workerIndex === "number" ? workerIndex % totalBuckets : Math.floor(Math.random() * totalBuckets);
-    const maxRetries = Math.min(12, totalBuckets);
+    const maxRetries = Math.min(18, totalBuckets);
 
     let dsResponse: Response | undefined;
     let lastErrorMsg = "";
+    let lastStatus = 502;
+    let lastRetryAfterMs = 0;
 
     for (let i = 0; i < maxRetries; i++) {
       const bucket = (startBucket + (i === 0 ? 0 : i * 5)) % totalBuckets;
@@ -111,6 +113,12 @@ export async function POST(req: Request) {
       if (dsResponse.ok) {
         break;
       } else {
+        lastStatus = dsResponse.status;
+        const retryHeader = dsResponse.headers.get("retry-after");
+        if (retryHeader) {
+          const sec = parseFloat(retryHeader);
+          if (Number.isFinite(sec) && sec > 0) lastRetryAfterMs = Math.min(30000, Math.round(sec * 1000));
+        }
         lastErrorMsg = await dsResponse.text();
         console.error(`[Groq API Error] Status: ${dsResponse.status} | Model: ${modelSpec.id} | Key: ...${usedKey?.slice(-4)} | WorkerIndex: ${workerIndex}`);
         if (dsResponse.status === 429 || dsResponse.status >= 500) {
@@ -120,6 +128,12 @@ export async function POST(req: Request) {
     }
 
     if (!dsResponse || !dsResponse.ok) {
+      if (lastStatus === 429) {
+        return NextResponse.json(
+          { error: `Groq Rate Limit: 429 - ${lastErrorMsg}`, retryAfterMs: lastRetryAfterMs || 4000 },
+          { status: 429 }
+        );
+      }
       return NextResponse.json({ error: `Groq Error: ${dsResponse?.status} - ${lastErrorMsg}` }, { status: 502 });
     }
 

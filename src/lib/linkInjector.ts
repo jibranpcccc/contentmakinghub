@@ -389,10 +389,11 @@ export function normalizeOutput(content: string, format: OutputFormat = "html"):
         : line;
       // Strip all HTML tags (matching real tag names so math like "< 5" is kept)
       out = out.replace(/<\/?[a-z][a-z0-9]*(?:\s[^>]*)?>/gi, "");
-      // Strip Markdown emphasis & inline code
+      // Strip Markdown emphasis & inline code (including stray unclosed **)
       out = out
         .replace(/\*\*([^*\n]+)\*\*/g, "$1")
         .replace(/__([^_\n]+)__/g, "$1")
+        .replace(/\*\*|__/g, "")
         .replace(/(?<![\w*])\*([^*\n]+)\*(?![\w*])/g, "$1")
         .replace(/`([^`\n]+)`/g, "$1");
       return out;
@@ -418,6 +419,7 @@ export function normalizeOutput(content: string, format: OutputFormat = "html"):
     let out = line
       .replace(/\*\*([^*\n]+)\*\*/g, "$1")
       .replace(/__([^_\n]+)__/g, "$1")
+      .replace(/\*\*|__/g, "")
       .replace(/`([^`\n]+)`/g, "$1");
     out = out.replace(/<(h[1-6])([^>]*)>\s*\*\*([^*<]+)\*\*\s*<\/\1>/gi, "<$1$2>$3</$1>");
     out = out.replace(/<\/?(?:p|b|strong)(?:\s[^>]*)?>/gi, "");

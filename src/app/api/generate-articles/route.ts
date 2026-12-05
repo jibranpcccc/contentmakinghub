@@ -52,9 +52,9 @@ export async function POST(req: Request) {
 
     const parsedTarget = targetWordCount && targetWordCount !== "default" ? parseInt(targetWordCount, 10) : 700;
     const targetInt = Number.isFinite(parsedTarget) && parsedTarget >= 700 ? parsedTarget : 700;
-    const wordRule = `CRITICAL LENGTH INSTRUCTION: Write at least ${targetInt} words (aim for ${targetInt}-${targetInt + 200} words). Ensure your article is sufficiently detailed to reach this length, and conclude naturally with a complete final sentence. Never cut off mid-sentence.`;
-    const userWordRule = `Target: ${targetInt}+ words. Ensure the full article is finished with a complete closing sentence and not truncated.`;
-    const calcMaxTokens = Math.min(4096, Math.max(2200, Math.round(targetInt * 2.2) + 400));
+    const wordRule = `CRITICAL LENGTH INSTRUCTION: Write at least ${targetInt} words (aim for ${targetInt}-${targetInt + 250} words, and do not exceed ${targetInt + 450} words). Ensure your article is sufficiently detailed to reach this length, and conclude naturally with a complete final sentence. Never cut off mid-sentence.`;
+    const userWordRule = `Target: ${targetInt}-${targetInt + 250} words. Ensure the full article is finished with a complete closing sentence and not truncated.`;
+    const calcMaxTokens = Math.min(4096, Math.max(2800, Math.round(targetInt * 2.6) + 600));
 
     let linkRule = "";
     if (shouldLinkExact) {

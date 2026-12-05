@@ -2,7 +2,7 @@
 
 import React, { useState, useMemo } from "react";
 import { useAppContext } from "@/context/AppContext";
-import { GeneratedTitle } from "@/lib/types";
+import { GeneratedTitle, OutputFormat } from "@/lib/types";
 import { parseKeywordLines, formatKeywordItemsToText } from "@/lib/keywordParser";
 
 interface InputStepProps {
@@ -190,13 +190,18 @@ export default function InputStep({ onNext }: InputStepProps) {
         </div>
       ) : (
         <>
-          {/* Output Format (HTML Only) */}
+          {/* Output Format Selection (HTML or Plain Text) */}
           <div>
             <label className="field-label">📄 Output Format</label>
-            <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", background: "var(--bg-dark)", border: "1px solid var(--border-light)", borderRadius: "var(--radius-md)", padding: "0.55rem 0.9rem", fontSize: "0.9rem", fontWeight: 600 }}>
-              <span>HTML</span>
-              <span className="badge badge-accent">&lt;h1&gt; + 2 blank lines + &lt;h2&gt;/&lt;h3&gt;</span>
-            </div>
+            <select
+              value={state.outputFormat === "plain" ? "plain" : "html"}
+              onChange={(e) => dispatch({ type: "SET_OUTPUT_FORMAT", payload: e.target.value as OutputFormat })}
+              style={{ width: "360px", maxWidth: "100%" }}
+            >
+              <option value="html">HTML (&lt;h1&gt; + 2 blank lines + &lt;h2&gt;/&lt;h3&gt;)</option>
+              <option value="plain">Plain Text (Simple text, no HTML tags, no tables)</option>
+            </select>
+            <p className="field-hint">Choose HTML headings or simple clean Plain Text (strictly zero tables in both).</p>
           </div>
 
           {/* Language Selection */}

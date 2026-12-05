@@ -31,7 +31,7 @@ export default function ResultsStep({ onRestart }: ResultsStepProps) {
   const totalWords = state.articles.reduce((sum, a) => sum + a.content.split(/\s+/).length, 0);
 
   const getFormattedTitle = (title: string) => {
-    return `<h1>${title}</h1>`;
+    return state.outputFormat === "plain" ? title : `<h1>${title}</h1>`;
   };
 
   const copyArticle = async (article: Article) => {

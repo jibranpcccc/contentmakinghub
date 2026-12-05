@@ -8,7 +8,7 @@ export async function generateZip(articles: Article[], format: OutputFormat) {
     const sanitizedTitle = article.title.replace(/[^a-z0-9]/gi, "_").replace(/_+/g, "_").toLowerCase().slice(0, 80);
     const filename = `${index + 1}_${sanitizedTitle}.txt`;
 
-    const formattedTitle = `<h1>${article.title}</h1>\n\n\n`;
+    const formattedTitle = format === "plain" ? `${article.title}\n\n\n` : `<h1>${article.title}</h1>\n\n\n`;
     const body = article.content.replace(/^\s+/, "");
     const content = `${formattedTitle}${body}`;
     zip.file(filename, content);

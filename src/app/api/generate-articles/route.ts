@@ -11,8 +11,8 @@ WRITING STANDARDS:
 - NO TITLE IN OUTPUT: Do NOT output any title or heading on the first line. Do NOT repeat the article title anywhere in the text. Your very first word MUST be the opening sentence of the article hook.
 - HOOK IMMEDIATELY: Open with a compelling stat, real-world pain point, or counter-intuitive reality. Zero fluff or introductory throat-clearing (never say "In this article...", "Welcome to...").
 - VALUE & CONCRETE EXAMPLES: Hyper-specific to this niche. Include actionable techniques, realistic numbers/metrics, and concrete recommendations.
-- SCANNABILITY: Use clear <h2> and <h3> HTML subheadings for main sections and bullet points for lists. Keep paragraphs short (2-3 sentences max). Never use Markdown (##, ###, **, __).
-- NO TABLES: Never output any tables — no Markdown pipe tables (| col |), no HTML <table> tags, and no ASCII tables. Use short paragraphs or bullet lists instead.
+- SCANNABILITY: Use clear subheadings for main sections and plain dash bullet points for lists. Keep paragraphs short (2-3 sentences max). Follow the exact FORMAT rule below strictly.
+- STRICTLY NO TABLES EVER: NEVER output any table of any kind — NO Markdown pipe tables (| col |), NO unpiped tables (col | col / ---|---), NO HTML <table>/<tr>/<td> tags, NO ASCII box/grid tables (+---+ or ┌───┐), and NO side-by-side comparison grids. Write everything as simple flowing paragraphs or plain dash bullet points.
 - FORBIDDEN AI CLICHÉS: Never use: "Delving", "Unveiling", "Navigating", "Demystifying", "In today's fast-paced world", "It's important to note", "In conclusion", "Tapestry", "Beacon", "Let's dive into", "we're here to help".
 - ACTIONABLE CLOSE: End with an actionable "Key Takeaways" or "Next Steps" section. Do not mention rules or word counts.`;
 
@@ -23,7 +23,7 @@ export async function POST(req: Request) {
   try {
     const { title, keyword, url, exactMatchLink, prompt, language, outputFormat, workerIndex, targetWordCount } = await req.json();
     const lang = language || "English";
-    const fmt: OutputFormat = "html";
+    const fmt: OutputFormat = outputFormat === "plain" ? "plain" : "html";
 
     const cleanKeyword = String(keyword || "").trim() || "General Topic";
     const cleanUrl = typeof url === "string" ? url.trim() : "";
@@ -45,8 +45,10 @@ export async function POST(req: Request) {
 
     if (keys.length === 0) return NextResponse.json({ error: "Missing API Key for Groq" }, { status: 500 });
 
-    // Always HTML format
-    const formatRule = "\nFORMAT: Use HTML tags ONLY for headings (<h2> and <h3>) and hyperlinks (<a href=\"...\">...</a> when requested). Everything else must be plain text with no <p>, no <b>, no markdown (never use ## or **). Just headings in HTML, rest is plain text.";
+    const formatRule =
+      fmt === "plain"
+        ? "\nFORMAT: Write in simple, clean PLAIN TEXT only. Do NOT use ANY HTML tags (no <h1>, <h2>, <h3>, <p>, <a>, <b>, <ul>, <li>, <table>), NO Markdown (#, ##, **, __, |, backticks), and NO tables of any kind. Write section headings as simple plain text on their own line. Keep everything clean, natural plain text."
+        : "\nFORMAT: Use HTML tags ONLY for headings (<h2> and <h3>) and hyperlinks (<a href=\"...\">...</a> when requested). Everything else must be plain text with no <p>, no <b>, no markdown (never use ## or **), and NO tables of any kind. Just headings in HTML, rest is plain text.";
 
     const parsedTarget = targetWordCount && targetWordCount !== "default" ? parseInt(targetWordCount, 10) : 700;
     const targetInt = Number.isFinite(parsedTarget) && parsedTarget >= 700 ? parsedTarget : 700;
@@ -57,7 +59,14 @@ export async function POST(req: Request) {
     let linkRule = "";
     if (shouldLinkExact) {
       const exactFormattedLink = formatExactLink(cleanKeyword, cleanUrl, fmt);
-      linkRule = `\nHYPERLINK REQUIREMENT:
+      linkRule =
+        fmt === "plain"
+          ? `\nHYPERLINK REQUIREMENT:
+- Include the exact-match keyword "${cleanKeyword}" with its URL (${cleanUrl}) EXACTLY ONCE using this EXACT plain-text format: ${exactFormattedLink}.
+- PLACEMENT: Place it naturally inside a MIDDLE body paragraph (after the first section heading). NEVER place it in the opening/intro paragraph and NEVER inside any heading.
+- NATURAL GRAMMAR: Build a smooth, grammatically complete sentence around ${exactFormattedLink}. Never use HTML <a> tags or Markdown links.
+- Do NOT alter "${cleanKeyword}" or the URL, and do NOT repeat the URL more than once.`
+          : `\nHYPERLINK REQUIREMENT:
 - Include the exact-match anchor "${cleanKeyword}" hyperlinked to ${cleanUrl} EXACTLY ONCE using this EXACT syntax: ${exactFormattedLink}.
 - PLACEMENT: Place it naturally inside a MIDDLE body paragraph (after the first H2 section). NEVER place it in the opening/intro paragraph and NEVER inside any heading.
 - NATURAL GRAMMAR: Build a smooth, grammatically complete sentence around the exact anchor text (e.g., for "read more about X": "You can ${exactFormattedLink} for additional clinical context."; for a title/headline: "As highlighted in ${exactFormattedLink}, ..."; for a domain: "Reports on ${exactFormattedLink} note that ..."). Never drop the anchor in as a broken fragment or use generic "check out this article:" filler.
@@ -84,7 +93,7 @@ export async function POST(req: Request) {
         model: modelSpec.id,
         messages: [
           { role: "system", content: systemPrompt },
-          { role: "user", content: `You are writing a blog article for a reader who searched for "${topicContext}" and clicked on this title: "${cleanTitle}". Write the full article in ${lang}. ${userWordRule}${shouldLinkExact ? ` Include the exact-match hyperlink ${formatExactLink(cleanKeyword, cleanUrl, fmt)} naturally once in a middle body paragraph (after the first H2, never in the intro or headings) inside a grammatically smooth sentence.` : ""} Make it highly relevant, specific, and useful to that reader.` },
+          { role: "user", content: `You are writing a blog article for a reader who searched for "${topicContext}" and clicked on this title: "${cleanTitle}". Write the full article in ${lang}. ${userWordRule}${shouldLinkExact ? ` Include the exact-match ${fmt === "plain" ? `reference ${formatExactLink(cleanKeyword, cleanUrl, fmt)}` : `hyperlink ${formatExactLink(cleanKeyword, cleanUrl, fmt)}`} naturally once in a middle body paragraph (after the first heading, never in the intro or headings) inside a grammatically smooth sentence.` : ""} Strictly NO tables of any kind.` },
         ],
         temperature: 0.75,
         top_p: 0.9,

@@ -27,7 +27,10 @@ function isHeadingLine(line: string, format: OutputFormat): boolean {
   if (format === "html" && /^<h[1-6][\s>]/i.test(trimmed)) return true;
   if (format === "bbcode" && /^\[h[1-6]\]/i.test(trimmed)) return true;
   if (format === "wiki" && /^=+.+=+$/.test(trimmed)) return true;
-  if (format === "plain" && trimmed === trimmed.toUpperCase() && /[A-Z]/.test(trimmed) && trimmed.length < 100) return true;
+  if (format === "plain") {
+    const withoutUrls = trimmed.replace(/\s*\(https?:\/\/[^\)]+\)/gi, "").trim();
+    if (withoutUrls === withoutUrls.toUpperCase() && /[A-Z]/.test(withoutUrls) && withoutUrls.length < 100) return true;
+  }
   return false;
 }
 
